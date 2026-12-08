@@ -13,13 +13,13 @@ from app.models.subscription import Subscription
 from app.models.user import User
 
 __all__ = [
+    "POI",
     "Base",
     "City",
     "Flag",
     "Like",
     "MemoryInstance",
     "MemoryProfile",
-    "POI",
     "PointsLedger",
     "Post",
     "Review",

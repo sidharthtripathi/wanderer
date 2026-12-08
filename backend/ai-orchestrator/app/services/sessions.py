@@ -1,109 +1,107 @@
-"""Session persistence and lifecycle. Keeps API routes thin."""
+"""Session lifecycle and temporary conversation history."""
+
+from datetime import UTC, datetime
+from uuid import UUID
 
 import orjson
 from redis.asyncio import Redis
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.logging import get_logger
+from app.conversation.tools import Coordinates
 from app.models.session import Session
-
-log = get_logger(__name__)
+from app.models.user import User
 
 HISTORY_KEY = "session:{sid}:history"
 STATE_KEY = "session:{sid}:state"
+ROUTE_KEY = "session:{sid}:route"
+LOCK_KEY = "session:{sid}:lock"
 MAX_HISTORY_TURNS = 20
+HISTORY_TTL = 24 * 60 * 60
+# Keep the existing JSON format while appending and checking session state atomically.
+APPEND_TURN = """
+if redis.call('GET', KEYS[1]) ~= 'active' then return 0 end
+local history = cjson.decode(redis.call('GET', KEYS[2]) or '[]')
+history[#history + 1] = cjson.decode(ARGV[1])
+history[#history + 1] = cjson.decode(ARGV[2])
+while #history > tonumber(ARGV[3]) do table.remove(history, 1) end
+redis.call('SET', KEYS[2], cjson.encode(history), 'EX', ARGV[4])
+redis.call('EXPIRE', KEYS[1], ARGV[4])
+return 1
+"""
 
 
 async def create_session(
     db: AsyncSession,
     redis: Redis,
     *,
-    user_id: str,
-    mode: str = "text",
-    city_id: str | None = None,
+    user_id: UUID,
+    mode: str,
+    city_id: UUID | None,
+    location: Coordinates | None,
 ) -> Session:
-    """Persist a new session and initialize Redis state."""
-    from uuid import UUID as _UUID
-
     session = Session(
-        user_id=_UUID(user_id),
-        city_id=_UUID(city_id) if city_id else None,
+        user_id=user_id,
+        city_id=city_id,
         mode=mode,
+        user_lat=location.lat if location is not None else None,
+        user_lng=location.lng if location is not None else None,
     )
     db.add(session)
+    await db.flush()
+    await redis.set(STATE_KEY.format(sid=session.id), "active", ex=HISTORY_TTL)
     await db.commit()
-    await db.refresh(session)
-
-    # Initialize Redis state
-    await redis.set(STATE_KEY.format(sid=str(session.id)), "active")
-    await redis.set(HISTORY_KEY.format(sid=str(session.id)), orjson.dumps([]).decode())
-
-    log.info("session_created", session_id=str(session.id), mode=mode)
     return session
 
 
-async def get_active_session(db: AsyncSession, session_id: str) -> Session | None:
-    """Return the session if it exists and hasn't ended."""
-    from uuid import UUID as _UUID
-
-    result = await db.execute(
-        select(Session).where(
-            Session.id == _UUID(session_id),
-            Session.ended_at.is_(None),
-        )
+async def get_owned_session(
+    db: AsyncSession, session_id: UUID, firebase_uid: str, *, include_ended: bool = False
+) -> tuple[Session, User] | None:
+    query = (
+        select(Session, User)
+        .join(User, Session.user_id == User.id)
+        .where(Session.id == session_id, User.firebase_uid == firebase_uid)
     )
-    return result.scalar_one_or_none()
+    if not include_ended:
+        query = query.where(Session.ended_at.is_(None))
+    result = await db.execute(query)
+    row = result.one_or_none()
+    if row is None:
+        return None
+    return row[0], row[1]
 
 
 async def end_session_record(
-    db: AsyncSession,
-    redis: Redis,
-    session_id: str,
-    summary: str | None = None,
-    cost_points: int = 0,
-) -> Session:
-    """Mark a session as ended, write summary, clean up Redis."""
-    from datetime import datetime, timezone
-    from uuid import UUID as _UUID
-
-    stmt = (
+    db: AsyncSession, redis: Redis, session_id: UUID, summary: str
+) -> None:
+    await db.execute(
         update(Session)
-        .where(Session.id == _UUID(session_id))
-        .values(ended_at=datetime.now(timezone.utc), summary=summary, cost_points=cost_points)
+        .where(Session.id == session_id, Session.ended_at.is_(None))
+        .values(ended_at=datetime.now(UTC), summary=summary, user_lat=None, user_lng=None)
     )
-    await db.execute(stmt)
     await db.commit()
-
-    # Clean Redis
-    await redis.delete(STATE_KEY.format(sid=session_id))
-    await redis.delete(HISTORY_KEY.format(sid=session_id))
-
-    result = await db.execute(select(Session).where(Session.id == _UUID(session_id)))
-    session = result.scalar_one()
-    log.info("session_ended", session_id=session_id)
-    return session
-
-
-async def get_conversation_history(redis: Redis, session_id: str) -> list[dict]:
-    """Load the last N conversation turns from Redis."""
-    raw = await redis.get(HISTORY_KEY.format(sid=session_id))
-    if raw is None:
-        return []
-    try:
-        return orjson.loads(raw)
-    except Exception:
-        return []
-
-
-async def save_turn(redis: Redis, session_id: str, user_text: str, agent_text: str) -> None:
-    """Append a turn to the conversation history, trimming to MAX_HISTORY_TURNS."""
-    history = await get_conversation_history(redis, session_id)
-    history.append({"role": "user", "text": user_text})
-    history.append({"role": "agent", "text": agent_text})
-    if len(history) > MAX_HISTORY_TURNS * 2:
-        history = history[-(MAX_HISTORY_TURNS * 2):]
-    await redis.set(
+    await redis.delete(
+        STATE_KEY.format(sid=session_id),
         HISTORY_KEY.format(sid=session_id),
-        orjson.dumps(history).decode(),
+        ROUTE_KEY.format(sid=session_id),
+        f"session:{session_id}:mood",
     )
+
+
+async def get_conversation_history(redis: Redis, session_id: UUID) -> list[dict]:
+    raw = await redis.get(HISTORY_KEY.format(sid=session_id))
+    return orjson.loads(raw) if raw else []
+
+
+async def save_turn(redis: Redis, session_id: UUID, user_text: str, agent_text: str) -> bool:
+    result = await redis.eval(
+        APPEND_TURN,
+        2,
+        STATE_KEY.format(sid=session_id),
+        HISTORY_KEY.format(sid=session_id),
+        orjson.dumps({"role": "user", "text": user_text}),
+        orjson.dumps({"role": "agent", "text": agent_text}),
+        MAX_HISTORY_TURNS * 2,
+        HISTORY_TTL,
+    )
+    return bool(result)

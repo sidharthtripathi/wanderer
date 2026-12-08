@@ -5,6 +5,8 @@ Profile updates only happen when confidence is high (3+ consistent signals).
 """
 
 from google import genai
+from google.genai import types
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.clients.gemini import narration_model
 from app.core.logging import get_logger
@@ -30,6 +32,17 @@ IMPORTANT: Do NOT extract:
 - Anything not directly observable from the conversation
 
 Return ONLY the JSON object, nothing else."""
+
+
+class ExtractedPreferences(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    dietary: str | None = Field(default=None, max_length=80)
+    pace: str | None = Field(default=None, max_length=80)
+    budget: str | None = Field(default=None, max_length=80)
+    mobility: str | None = Field(default=None, max_length=80)
+    dislikes_loud_nightlife: bool | None = None
+    prefers_hill_drives: bool | None = None
 
 
 async def generate_session_summary(
@@ -64,10 +77,11 @@ async def extract_profile_updates(
     Only returns preferences that appeared 3+ times across turns.
     Returns {} if nothing meets the threshold.
     """
-    if len(conversation_turns) < 3:
+    user_turns = [turn for turn in conversation_turns if turn.get("role") == "user"]
+    if len({turn["text"].strip().casefold() for turn in user_turns}) < 3:
         return {}
 
-    transcript = _format_transcript(conversation_turns)
+    transcript = _format_transcript(user_turns)
     prompt = (
         f"{PROFILE_EXTRACTION_PROMPT}\n\n"
         f"Existing profile: {existing_profile or 'empty'}\n\n"
@@ -78,13 +92,15 @@ async def extract_profile_updates(
         response = await client.aio.models.generate_content(
             model=narration_model(),
             contents=prompt,
+            config=types.GenerateContentConfig(
+                response_mime_type="application/json",
+                response_schema=ExtractedPreferences,
+            ),
         )
-        import orjson
-
-        result = orjson.loads(response.text.strip())
-        if not isinstance(result, dict):
+        if not response.text:
             return {}
-        return result
+        result = ExtractedPreferences.model_validate_json(response.text)
+        return result.model_dump(exclude_none=True)
     except Exception as exc:
         log.error("profile_extraction_failed", error=str(exc))
         return {}

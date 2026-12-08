@@ -35,7 +35,3 @@ def narration_model() -> str:
 
 def live_model() -> str:
     return get_settings().gemini_live_model
-
-
-def embedding_model() -> str:
-    return get_settings().gemini_embedding_model

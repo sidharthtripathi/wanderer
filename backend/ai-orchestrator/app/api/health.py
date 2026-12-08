@@ -1,9 +1,17 @@
-from fastapi import APIRouter, HTTPException, status
+from typing import Annotated
 
-from app.clients.qdrant import get_qdrant
+from fastapi import APIRouter, Depends, HTTPException
+from redis.asyncio import Redis
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.config import get_settings
+from app.core.logging import get_logger
+from app.core.redis import get_redis
+from app.db.session import get_session
 
 router = APIRouter(tags=["health"])
+log = get_logger(__name__)
 
 
 @router.get("/healthz")
@@ -12,17 +20,15 @@ async def healthz() -> dict[str, str]:
 
 
 @router.get("/readyz")
-async def readyz() -> dict[str, str]:
-    settings = get_settings()
-    if not settings.google_api_key:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, "Gemini API key not configured"
-        )
+async def readyz(
+    db: Annotated[AsyncSession, Depends(get_session)],
+    redis: Annotated[Redis, Depends(get_redis)],
+) -> dict[str, str | bool]:
     try:
-        qdrant = get_qdrant()
-        await qdrant.health_check()
+        await db.execute(text("SELECT 1"))
+        if not await redis.ping():
+            raise RuntimeError("Redis ping failed")
     except Exception as exc:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE, f"Qdrant unavailable: {exc}"
-        ) from exc
-    return {"status": "ready"}
+        log.exception("readiness_failed")
+        raise HTTPException(503, "Session storage unavailable.") from exc
+    return {"status": "ready", "guide_configured": bool(get_settings().google_api_key)}

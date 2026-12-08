@@ -5,7 +5,7 @@ from typing import Any
 
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import ORJSONResponse
+from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.core.logging import get_logger
@@ -13,14 +13,14 @@ from app.core.logging import get_logger
 log = get_logger(__name__)
 
 
-def _envelope(code: str, message: str, request_id: str, status_code: int) -> ORJSONResponse:
-    return ORJSONResponse(
+def _envelope(code: str, message: str, request_id: str, status_code: int) -> JSONResponse:
+    return JSONResponse(
         status_code=status_code,
         content={"error": {"code": code, "message": message, "request_id": request_id}},
     )
 
 
-async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> ORJSONResponse:
+async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
     request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
     code = _http_status_to_code(exc.status_code)
     return _envelope(code, str(exc.detail), request_id, exc.status_code)
@@ -28,12 +28,12 @@ async def http_exception_handler(request: Request, exc: StarletteHTTPException) 
 
 async def validation_exception_handler(
     request: Request, exc: RequestValidationError
-) -> ORJSONResponse:
+) -> JSONResponse:
     request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
     return _envelope("VALIDATION_ERROR", "request failed validation", request_id, 422)
 
 
-async def unhandled_exception_handler(request: Request, exc: Exception) -> ORJSONResponse:
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     request_id = getattr(request.state, "request_id", str(uuid.uuid4()))
     log.exception("unhandled_exception", request_id=request_id)
     return _envelope("INTERNAL_ERROR", "internal server error", request_id, 500)

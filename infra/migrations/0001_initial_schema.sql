@@ -180,8 +180,7 @@ CREATE TABLE points_ledger (
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX points_ledger_user_idx       ON points_ledger (user_id, created_at DESC);
-CREATE INDEX points_ledger_user_bucket_idx ON points_ledger (user_id, bucket)
-    WHERE expires_at IS NULL OR expires_at > NOW();
+CREATE INDEX points_ledger_user_bucket_idx ON points_ledger (user_id, bucket, expires_at);
 
 -- ─────────── updated_at triggers ──────────────────────────────────────────
 CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger AS $$

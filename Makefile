@@ -1,4 +1,6 @@
-.PHONY: infra-up infra-down migrate run-core-api run-ai-orchestrator lint
+.PHONY: infra-up infra-down migrate seed run-core-api run-ai-orchestrator lint test
+
+UV ?= uv
 
 infra-up:
 	docker compose -f infra/docker/docker-compose.yml up -d
@@ -7,15 +9,21 @@ infra-down:
 	docker compose -f infra/docker/docker-compose.yml down
 
 migrate:
-	@psql "postgresql://wanderer:wanderer@localhost:5432/wanderer" \
-		-f infra/migrations/0001_initial_schema.sql
+	cd backend/ai-orchestrator && PYTHONPATH=. $(UV) run --locked python ../../scripts/migrate.py
+
+seed:
+	cd backend/ai-orchestrator && PYTHONPATH=. $(UV) run --locked python ../../scripts/migrate.py --seed
 
 run-core-api:
-	cd backend/core-api && uv run uvicorn app.main:app --reload --port 8080
+	cd backend/core-api && $(UV) run --locked uvicorn app.main:app --reload --port 8080
 
 run-ai-orchestrator:
-	cd backend/ai-orchestrator && uv run uvicorn app.main:app --reload --port 8081
+	cd backend/ai-orchestrator && $(UV) run --locked uvicorn app.main:app --reload --port 8081
 
 lint:
-	cd backend/core-api && uv run ruff check . || true
-	cd backend/ai-orchestrator && uv run ruff check . || true
+	cd backend/core-api && $(UV) run --locked ruff check .
+	cd backend/ai-orchestrator && $(UV) run --locked ruff check . ../../scripts
+
+test:
+	cd backend/core-api && $(UV) run --locked python -m pytest
+	cd backend/ai-orchestrator && $(UV) run --locked python -m pytest

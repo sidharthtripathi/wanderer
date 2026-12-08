@@ -1,12 +1,13 @@
-"""Smoke test the /healthz endpoint without DB/Redis dependencies."""
+"""Smoke test the liveness endpoint without database or Redis dependencies."""
 
-from fastapi.testclient import TestClient
+import httpx
+
+from app.main import app
 
 
-def test_healthz() -> None:
-    from app.main import app
-
-    with TestClient(app) as client:
-        r = client.get("/healthz")
-        assert r.status_code == 200
-        assert r.json() == {"status": "ok"}
+async def test_healthz() -> None:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://wanderer") as client:
+        response = await client.get("/healthz")
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}

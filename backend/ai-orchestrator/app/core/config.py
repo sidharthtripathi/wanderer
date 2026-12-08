@@ -15,14 +15,13 @@ class Settings(BaseSettings):
         default="postgresql+asyncpg://wanderer:wanderer@localhost:5432/wanderer"
     )
     redis_url: str = Field(default="redis://localhost:6379/0")
-    qdrant_url: str = Field(default="http://localhost:6333")
 
     # Gemini
     google_api_key: str = Field(default="")
-    gemini_planner_model: str = Field(default="gemini-2.5-pro")
-    gemini_narration_model: str = Field(default="gemini-2.5-flash")
-    gemini_live_model: str = Field(default="gemini-2.5-flash-live-preview")
-    gemini_embedding_model: str = Field(default="gemini-embedding-001")
+    mapbox_access_token: str = Field(default="")
+    gemini_planner_model: str = Field(default="gemini-4-hydrogen")
+    gemini_narration_model: str = Field(default="gemini-3.5-flash-lite")
+    gemini_live_model: str = Field(default="gemini-4-live")
 
     # Tool budgets
     tool_default_timeout_ms: int = Field(default=1500)

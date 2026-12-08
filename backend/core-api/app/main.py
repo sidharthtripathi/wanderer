@@ -23,7 +23,6 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Wanderer Core API",
         version="0.1.0",
-        default_response_class=__import__("fastapi.responses", fromlist=["ORJSONResponse"]).ORJSONResponse,
     )
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(

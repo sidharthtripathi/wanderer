@@ -3,7 +3,7 @@ from uuid import UUID
 
 from geoalchemy2 import Geography
 from sqlalchemy import Boolean, DateTime, Integer, String, func
-from sqlalchemy.dialects.postgresql import UUID as PgUUID
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -13,7 +13,7 @@ class City(Base):
     __tablename__ = "cities"
 
     id: Mapped[UUID] = mapped_column(
-        PgUUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
+        PG_UUID(as_uuid=True), primary_key=True, server_default=func.gen_random_uuid()
     )
     name: Mapped[str] = mapped_column(String, nullable=False)
     country: Mapped[str] = mapped_column(String, nullable=False)

@@ -286,12 +286,12 @@ Full AI guide experience. Real-time conversation, route-aware narration, live ma
 For travelers in areas with poor connectivity (international roaming dead zones, hilly regions, etc.):
 
 - The app downloads relevant map data and the offline AI model in advance
-- Uses **Gemma 3n** (Google's mobile/edge model designed to run on phones) for on-device inference
+- For on-device inference, evaluate **Gemma 4 E2B** with LiteRT-LM after measuring download size, memory, and battery on target phones.
 - Functionality is reduced — works like a basic enhanced map with simple natural-language search ("find me a hostel nearby," "where's the closest food")
 - No live community data, no real-time narration
 - Core fallback so the app never feels broken
 
-> **Note:** Originally referenced "Gemma 4" — this doesn't exist yet. Gemma 3n is the current correct model for mobile/edge AI.
+[Gemma 4 on Google AI Edge](https://developers.google.com/edge/litert-lm/models/gemma-4)
 
 ### 5.3 Voice vs Text
 

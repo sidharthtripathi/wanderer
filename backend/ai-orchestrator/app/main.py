@@ -6,7 +6,6 @@ Spec §4.2.
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import ORJSONResponse
 
 from app.api import router as api_router
 from app.core.config import get_settings
@@ -23,7 +22,6 @@ def create_app() -> FastAPI:
     app = FastAPI(
         title="Wanderer AI Orchestrator",
         version="0.1.0",
-        default_response_class=ORJSONResponse,
     )
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(

@@ -38,19 +38,14 @@ async def ensure_profile(session: AsyncSession, user_id: UUID) -> dict:
 
 
 async def update_profile(session: AsyncSession, user_id: UUID, updates: dict) -> None:
-    """Merge updates into existing profile JSONB. Only called with high-confidence deltas."""
-    profile = await get_profile(session, user_id)
-    merged = {**profile, **updates}
-
+    """Atomically merge preferences into JSONB in the caller's transaction."""
+    stmt = pg_insert(MemoryProfile).values(user_id=user_id, data=updates)
     await session.execute(
-        pg_insert(MemoryProfile)
-        .values(user_id=user_id, data=merged)
-        .on_conflict_do_update(
+        stmt.on_conflict_do_update(
             index_elements=[MemoryProfile.user_id],
-            set_={"data": merged, "updated_at": None},  # None lets trigger fire
+            set_={"data": MemoryProfile.data.op("||")(stmt.excluded.data)},
         )
     )
-    await session.commit()
     log.info("profile_updated", user_id=str(user_id), keys=list(updates.keys()))
 
 
@@ -77,10 +72,10 @@ async def profile_to_prompt_fragment(session: AsyncSession, user_id: UUID) -> st
     if mobility:
         lines.append(f"Mobility note: {mobility}.")
 
-    if "dislikes_loud_nightlife" in profile and profile["dislikes_loud_nightlife"]:
+    if profile.get("dislikes_loud_nightlife"):
         lines.append("Prefers quiet places over loud nightlife.")
 
-    if "prefers_hill_drives" in profile and profile["prefers_hill_drives"]:
+    if profile.get("prefers_hill_drives"):
         lines.append("Likes hill drives and scenic routes.")
 
     if not lines:
